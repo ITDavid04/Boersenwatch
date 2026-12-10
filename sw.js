@@ -1,6 +1,8 @@
 // Service Worker: macht Boersenwatch installierbar und offline startbar.
 // Kurse werden nie zwischengespeichert, nur die App-Dateien.
-const CACHE = 'boersenwatch-v1';
+// Unter itdavid04.github.io laufen mehrere Projekte. Deshalb nur eigene Caches anfassen.
+const PREFIX = 'boersenwatch-';
+const CACHE = PREFIX + 'v2';
 const DATEIEN = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/util.js', 'js/speicher.js', 'js/daten.js', 'js/chart.js', 'js/alarme.js',
@@ -14,7 +16,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -22,7 +24,8 @@ self.addEventListener('activate', (e) => {
 // Eigene Dateien: erst Netz (damit Updates sofort ankommen), offline aus dem Cache.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const scope = new URL(self.registration.scope);
+  if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(scope.pathname)) return;
   e.respondWith(
     fetch(e.request)
       .then((r) => {
@@ -32,7 +35,13 @@ self.addEventListener('fetch', (e) => {
         }
         return r;
       })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
+      .catch(async () => {
+        const r = await caches.match(e.request, { ignoreSearch: true });
+        if (r) return r;
+        // Nur Seitenaufrufe bekommen index.html als Ersatz, keine Skripte oder Stylesheets
+        if (e.request.mode === 'navigate') return caches.match('index.html');
+        return Response.error();
+      })
   );
 });
 

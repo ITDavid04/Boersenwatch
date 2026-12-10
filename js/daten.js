@@ -26,6 +26,10 @@ export class Datenzentrale {
     this.faellig = new Map(); // symbol -> Zeitpunkt der nächsten Abfrage
     this.intradayFaellig = new Map();
     this.symbole = [];
+    this.gen = 0; // steigt bei jeder Neueinrichtung; ältere Antworten werden dann verworfen
+    this.laeuft = new Set(); // Symbole mit laufender Abfrage
+    this.finnhubAbgelehnt = new Set(); // US-Kürzel, die Finnhub nicht kennt -> Proxy
+    this.vorab = new Map(); // Live-Trades, die vor der ersten Abfrage ankommen
     this.st = { finnhub: 'aus', finnhubText: '', yahoo: 'aus', yahooText: '', demo: false };
     this.ticksLaden();
     this.schleife = setInterval(() => this.takt(), 1000);
@@ -37,6 +41,10 @@ export class Datenzentrale {
     this.finnhub?.beenden();
     this.demo?.beenden();
     this.finnhub = this.yahoo = this.demo = null;
+    this.gen++;
+    this.laeuft.clear();
+    this.finnhubAbgelehnt.clear();
+    this.vorab.clear();
     this.st = { finnhub: 'aus', finnhubText: '', yahoo: 'aus', yahooText: '', demo };
 
     if (demo) {
@@ -62,7 +70,11 @@ export class Datenzentrale {
 
   quelleFuer(symbol) {
     if (this.demo) return 'demo';
-    if (this.finnhub && istUS(symbol)) return 'finnhub';
+    if (this.finnhub && istUS(symbol)) {
+      // Fällt Finnhub für dieses Papier (oder ganz) aus, übernimmt der Proxy, falls vorhanden
+      const ausweichen = this.yahoo && (this.finnhubAbgelehnt.has(symbol) || this.st.finnhub === 'fehler');
+      if (!ausweichen) return 'finnhub';
+    }
     if (this.yahoo) return 'yahoo';
     return null;
   }
@@ -93,7 +105,7 @@ export class Datenzentrale {
     const finnhubTakt = Math.max(30000, usAnzahl * 2000);
 
     for (const s of this.symbole) {
-      if ((this.faellig.get(s) ?? 0) > jetzt) continue;
+      if ((this.faellig.get(s) ?? 0) > jetzt || this.laeuft.has(s)) continue;
       const q = this.quelleFuer(s);
       if (!q) continue;
       const takt = q === 'finnhub' ? finnhubTakt : q === 'yahoo' ? (document.hidden ? YAHOO_TAKT_HINTERGRUND : YAHOO_TAKT) : 3600000;
@@ -103,50 +115,81 @@ export class Datenzentrale {
     }
   }
 
+  // Gilt eine Antwort noch? (Einstellungen geändert oder Papier entfernt -> verwerfen)
+  aktuell(gen, symbol) {
+    return gen === this.gen && this.symbole.includes(symbol);
+  }
+
   async abfragen(symbol, quelle) {
+    const gen = this.gen;
+    this.laeuft.add(symbol);
     try {
       if (quelle === 'finnhub') {
         const kurs = await this.finnhub.kurs(symbol);
+        if (!this.aktuell(gen, symbol)) return;
         this.setzeKurs(symbol, { ...kurs, quelle });
         // Tagesverlauf zusätzlich vom Proxy, falls vorhanden
         if (this.yahoo && (this.intradayFaellig.get(symbol) ?? 0) <= Date.now()) {
           this.intradayFaellig.set(symbol, Date.now() + INTRADAY_NACHLADEN);
           this.yahoo.kurs(symbol).then(({ kurs: yk, intraday }) => {
+            if (!this.aktuell(gen, symbol)) return;
             this.mischeIntraday(symbol, intraday);
             const k = this.kurse.get(symbol);
             if (k) Object.assign(k, { hoch52: yk.hoch52, tief52: yk.tief52, boerse: yk.boerse });
-            this.beiKurs(symbol);
+            this.beiKurs(symbol, false);
           }).catch(() => {});
         }
       } else if (quelle === 'yahoo') {
         const { kurs, intraday } = await this.yahoo.kurs(symbol);
+        if (!this.aktuell(gen, symbol)) return;
         this.st.yahoo = 'ok';
         this.mischeIntraday(symbol, intraday, true);
         this.setzeKurs(symbol, { ...kurs, quelle });
       } else if (quelle === 'demo') {
         const { kurs, intraday } = await this.demo.kurs(symbol);
+        if (!this.aktuell(gen, symbol)) return;
         this.mischeIntraday(symbol, intraday, true);
         this.setzeKurs(symbol, { ...kurs, quelle });
       }
       if (quelle === 'finnhub' && this.st.finnhub === 'fehler') this.st.finnhub = 'live';
     } catch (e) {
+      if (!this.aktuell(gen, symbol)) return;
       const alt = this.kurse.get(symbol) || {};
       this.kurse.set(symbol, { ...alt, fehler: e.message, quelle });
       if (quelle === 'yahoo') { this.st.yahoo = 'fehler'; this.st.yahooText = e.message; }
-      if (quelle === 'finnhub' && /Schlüssel/.test(e.message)) { this.st.finnhub = 'fehler'; this.st.finnhubText = e.message; }
+      if (quelle === 'finnhub' && /Schlüssel/.test(e.message)) { this.st.finnhub = 'fehler'; this.st.finnhubText = e.message; this.quellenNeuVerteilen(); }
+      if (quelle === 'finnhub' && this.yahoo && /kennt|Gratistarif/.test(e.message)) {
+        this.finnhubAbgelehnt.add(symbol);
+        this.quellenNeuVerteilen();
+      }
       this.beiStatus(this.st);
-      this.beiKurs(symbol);
+      this.beiKurs(symbol, false); // Fehler anzeigen, aber keinen Alarm mit altem Kurs prüfen
+    } finally {
+      if (gen === this.gen) this.laeuft.delete(symbol);
     }
     this.beiStatus(this.st);
+  }
+
+  quellenNeuVerteilen() {
+    this.finnhub?.setzeSymbole(this.symbole.filter((s) => this.quelleFuer(s) === 'finnhub'));
+    this.symbole.forEach((s) => { if (this.quelleFuer(s) === 'yahoo' && !this.kurse.get(s)?.preis) this.faellig.set(s, 0); });
   }
 
   setzeKurs(symbol, kurs) {
     const alt = this.kurse.get(symbol) || {};
     const neu = { ...alt, ...kurs, fehler: null };
+    // Live-Trade, der vor dieser ersten Antwort kam, übernehmen
+    const v = this.vorab.get(symbol);
+    this.vorab.delete(symbol);
+    let vorabPreis = null;
+    if (v && v.t > (neu.liveZeit || 0)) {
+      neu.liveZeit = v.t;
+      vorabPreis = v.p;
+    }
     // Ein frischerer Live-Trade darf nicht von einer älteren REST-Antwort überschrieben werden
-    if (alt.liveZeit && alt.liveZeit > (kurs.zeit || 0)) {
-      neu.preis = alt.preis;
-      neu.zeit = alt.liveZeit;
+    if (neu.liveZeit && neu.liveZeit > (kurs.zeit || 0)) {
+      neu.preis = vorabPreis ?? alt.preis;
+      neu.zeit = neu.liveZeit;
     }
     this.kurse.set(symbol, neu);
     this.trade(symbol, neu.preis, neu.zeit || Date.now(), false);
@@ -158,6 +201,7 @@ export class Datenzentrale {
     const k = this.kurse.get(symbol);
     if (k) {
       if (live) {
+        if (k.liveZeit && zeit < k.liveZeit) return; // verspäteter Trade, neuerer Kurs ist schon da
         k.preis = preis;
         k.zeit = zeit;
         k.liveZeit = zeit;
@@ -166,10 +210,13 @@ export class Datenzentrale {
       }
       k.zuletzt = Date.now();
     } else if (live) {
-      return; // erst die Abfrage abwarten, damit der Vortageskurs bekannt ist
+      // Vortageskurs ist noch nicht bekannt: Trade merken, die erste Abfrage übernimmt ihn
+      const v = this.vorab.get(symbol);
+      if (!v || zeit >= v.t) this.vorab.set(symbol, { p: preis, t: zeit });
+      return;
     }
     this.tickMerken(symbol, preis, zeit);
-    this.beiKurs(symbol);
+    this.beiKurs(symbol, true);
   }
 
   // ---------- Tagesverlauf ----------
@@ -177,9 +224,10 @@ export class Datenzentrale {
     const liste = this.intraday.get(symbol) || [];
     const letzter = liste[liste.length - 1];
     if (letzter && zeit < letzter.t) return;
-    if (letzter && zeit - letzter.t < 30000) {
-      letzter.p = preis; // höchstens ein Punkt pro 30 Sekunden
-      letzter.t = Math.max(letzter.t, zeit);
+    // höchstens ein Punkt pro festem 30-Sekunden-Fenster
+    if (letzter && Math.floor(zeit / 30000) === Math.floor(letzter.t / 30000)) {
+      letzter.p = preis;
+      letzter.t = zeit;
     } else {
       liste.push({ t: zeit, p: preis });
     }
@@ -231,7 +279,7 @@ export class Datenzentrale {
     }
     if (zeitraum === '1T') {
       const k = this.kurse.get(symbol);
-      return { punkte: this.intraday.get(symbol) || [], vortag: k?.vortag, waehrung: k?.waehrung, nurMitgeschrieben: true };
+      return { punkte: [...(this.intraday.get(symbol) || [])], vortag: k?.vortag, waehrung: k?.waehrung, nurMitgeschrieben: true };
     }
     throw new Error('Für längere Zeiträume brauchst du den Proxy (Einstellungen → Proxy). Finnhub liefert im Gratistarif keine historischen Kurse.');
   }

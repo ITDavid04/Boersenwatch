@@ -30,6 +30,8 @@ Worker → **Settings** → **Variables and Secrets** → **Add**:
 
 Mehrere Adressen trennst du mit Komma, z. B. für lokale Tests zusätzlich `http://localhost:8421`.
 
+Danach beantwortet der Worker nur noch Anfragen von deiner Seite, ein direkter Aufruf im Browser-Adressfeld geht dann nicht mehr. Wer es ganz dicht will, legt zusätzlich unter **Security → WAF → Rate limiting rules** eine Regel an (z. B. höchstens 60 Anfragen pro Minute und IP-Adresse), denn den Herkunfts-Header kann ein Skript fälschen.
+
 ## Lokal testen ohne Cloudflare
 
 ```bash

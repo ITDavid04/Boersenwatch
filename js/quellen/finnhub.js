@@ -72,7 +72,10 @@ export class Finnhub {
       if (msg.type === 'trade' && Array.isArray(msg.data)) {
         // pro Symbol nur den letzten Trade der Nachricht weitergeben
         const letzte = new Map();
-        for (const t of msg.data) letzte.set(t.s, t);
+        for (const t of msg.data) {
+          const bisher = letzte.get(t.s);
+          if (!bisher || t.t >= bisher.t) letzte.set(t.s, t);
+        }
         letzte.forEach((t) => this.beiTrade(t.s, t.p, t.t));
       } else if (msg.type === 'error') {
         this.beiStatus('fehler', msg.msg);

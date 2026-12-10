@@ -35,7 +35,10 @@ export default {
     const erlaubt = (env.ERLAUBTE_HERKUNFT || '*').split(',').map((s) => s.trim()).filter(Boolean);
     const herkunft = erlaubt.includes('*') ? '*' : (erlaubt.includes(origin) ? origin : erlaubt[0]);
 
-    if (!erlaubt.includes('*') && origin && !erlaubt.includes(origin)) {
+    // Ist eine Herkunft festgelegt, muss jede Anfrage sie mitschicken. Das hält fremde Websites
+    // fern. Gegen Skripte, die den Origin-Header fälschen, hilft das nicht: Dafür in Cloudflare
+    // eine Rate-Limiting-Regel anlegen (siehe ANLEITUNG.md).
+    if (!erlaubt.includes('*') && !erlaubt.includes(origin)) {
       return antwort('{"fehler":"Herkunft nicht erlaubt"}', 403, herkunft);
     }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(herkunft) });
@@ -54,7 +57,7 @@ export default {
       ziel = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(chart[1])}?range=${range}&interval=${interval}&includePrePost=false`;
       if (range !== '1d' && range !== '5d') cacheSekunden = 600;
     } else if (url.pathname === '/search') {
-      const q = (url.searchParams.get('q') || '').slice(0, 60);
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 60);
       if (!q) return antwort('{"fehler":"q fehlt"}', 400, herkunft);
       ziel = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=12&newsCount=0&listsCount=0`;
       cacheSekunden = 3600;

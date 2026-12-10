@@ -48,7 +48,10 @@ export function zeichneChart(box, { punkte, vortag, waehrung, zeitraum, beiZeige
   const farbe = letzter >= basis ? 'var(--up)' : 'var(--down)';
   const id = 'verlauf' + (++zaehler);
 
-  const s = svg('svg', { width: breite, height: hoehe, viewBox: `0 0 ${breite} ${hoehe}`, class: 'chart-svg', role: 'img', 'aria-label': `Kursverlauf, aktuell ${fmtPreis(letzter, waehrung)}` });
+  const s = svg('svg', {
+    width: breite, height: hoehe, viewBox: `0 0 ${breite} ${hoehe}`, class: 'chart-svg', role: 'img', tabindex: 0,
+    'aria-label': `Kursverlauf von ${fmtPreis(punkte[0].p, waehrung)} am ${zeitText(punkte[0].t, zeitraum)} bis ${fmtPreis(letzter, waehrung)} am ${zeitText(punkte[punkte.length - 1].t, zeitraum)}. Mit den Pfeiltasten durch die Kurse gehen.`
+  });
   const defs = svg('defs');
   const grad = svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
   grad.append(svg('stop', { offset: '0%', 'stop-color': farbe, 'stop-opacity': 0.28 }), svg('stop', { offset: '100%', 'stop-color': farbe, 'stop-opacity': 0 }));
@@ -88,15 +91,19 @@ export function zeichneChart(box, { punkte, vortag, waehrung, zeitraum, beiZeige
   s.append(kreuz);
   box.append(s);
 
-  const zeigen = (clientX) => {
-    const r = s.getBoundingClientRect();
-    const rel = Math.min(Math.max(clientX - r.left, 0), r.width);
-    const i = Math.round((rel / r.width) * (punkte.length - 1));
+  let aktiv = punkte.length - 1;
+  const zeigeIndex = (i, tastatur = false) => {
+    aktiv = i;
     const p = punkte[i];
     kreuz.setAttribute('visibility', 'visible');
     kl.setAttribute('x1', x(i)); kl.setAttribute('x2', x(i));
     kp.setAttribute('cx', x(i)); kp.setAttribute('cy', y(p.p));
-    beiZeigen?.({ preis: p.p, zeit: zeitText(p.t, zeitraum), aenderung: ((p.p - basis) / basis) * 100 });
+    beiZeigen?.({ preis: p.p, zeit: zeitText(p.t, zeitraum), aenderung: ((p.p - basis) / basis) * 100, tastatur });
+  };
+  const zeigen = (clientX) => {
+    const r = s.getBoundingClientRect();
+    const rel = Math.min(Math.max(clientX - r.left, 0), r.width);
+    zeigeIndex(Math.round((rel / r.width) * (punkte.length - 1)));
   };
   const verstecken = () => { kreuz.setAttribute('visibility', 'hidden'); beiZeigen?.(null); };
 
@@ -105,6 +112,17 @@ export function zeichneChart(box, { punkte, vortag, waehrung, zeitraum, beiZeige
   s.addEventListener('pointerup', verstecken);
   s.addEventListener('pointercancel', verstecken);
   s.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') verstecken(); });
+
+  // Tastatur: Pfeile springen je einen Punkt, Bild auf/ab je ein Zehntel, Pos1/Ende an den Rand
+  const schritt = Math.max(1, Math.round(punkte.length / 10));
+  s.addEventListener('keydown', (e) => {
+    const ziele = { ArrowLeft: aktiv - 1, ArrowRight: aktiv + 1, PageUp: aktiv - schritt, PageDown: aktiv + schritt, Home: 0, End: punkte.length - 1 };
+    if (e.key === 'Escape') return verstecken();
+    if (!(e.key in ziele)) return;
+    e.preventDefault();
+    zeigeIndex(Math.min(Math.max(ziele[e.key], 0), punkte.length - 1), true);
+  });
+  s.addEventListener('blur', verstecken);
 
   return { basis, aenderung: ((letzter - basis) / basis) * 100, text: fmtProzent(((letzter - basis) / basis) * 100) };
 }

@@ -17,7 +17,7 @@ const ui = {
 
 // ---------------- Daten ----------------
 const zentrale = new Datenzentrale({
-  beiKurs: (symbol) => kursAktualisiert(symbol),
+  beiKurs: (symbol, neuerPreis) => kursAktualisiert(symbol, neuerPreis),
   beiStatus: () => statusZeigen()
 });
 
@@ -137,11 +137,12 @@ function zeileAktualisieren(symbol, blitzen = true) {
 
 const speichernBald = entprellen(speichern, 1000);
 
-function kursAktualisiert(symbol) {
+function kursAktualisiert(symbol, neuerPreis = false) {
   zeileAktualisieren(symbol);
   const k = zentrale.kurse.get(symbol);
   const e = eintrag(symbol);
-  const ausgeloest = pruefen(symbol, k, e?.name);
+  // Alarme nur mit frischen, echten Kursen prüfen (nicht im Demo-Modus, nicht nach Fehlern)
+  const ausgeloest = neuerPreis && k?.quelle !== 'demo' ? pruefen(symbol, k, e?.name) : [];
   if (ausgeloest.length) {
     ausgeloest.forEach((a) => toast(`🔔 ${e?.name || symbol}: ${a.richtung === 'ueber' ? 'über' : 'unter'} ${fmtPreis(a.preis, k.waehrung)}`, 6000));
     alarmeZeichnen();
@@ -258,6 +259,7 @@ function detailOeffnen(symbol, mitVerlauf = true) {
   $('#alarm-preis').value = k?.preis ? String(Number(k.preis.toFixed(2))).replace('.', ',') : '';
   $('#detail').hidden = false;
   document.body.classList.add('detail-offen');
+  hintergrundSperren(true);
   if (mitVerlauf) history.pushState({ detail: symbol }, '', '#' + encodeURIComponent(symbol));
   detailKursZeigen();
   chartLaden();
@@ -271,8 +273,14 @@ function detailSchliessen(zurueck = true) {
   ui.detail = null;
   $('#detail').hidden = true;
   document.body.classList.remove('detail-offen');
+  hintergrundSperren(false);
   if (zurueck && history.state?.detail) history.back();
   document.querySelector(`.zeile[data-symbol="${CSS.escape(symbol)}"] .zeile-haupt`)?.focus();
+}
+
+// Solange das Detail offen ist, bleibt der Rest der Seite für Tastatur und Screenreader gesperrt
+function hintergrundSperren(an) {
+  document.querySelectorAll('.kopf, main, .unten').forEach((el) => { el.inert = an; });
 }
 
 window.addEventListener('popstate', () => {
@@ -361,6 +369,7 @@ function chartMalen() {
       $('#d-preis').textContent = fmtPreis(info.preis, w);
       $('#d-aenderung').textContent = `${fmtProzent(info.aenderung)} · ${info.zeit}`;
       $('#d-aenderung').className = 'd-aenderung ' + richtung(info.aenderung);
+      if (info.tastatur) $('#chart-ansage').textContent = `${info.zeit}: ${fmtPreis(info.preis, w)}, ${fmtProzent(info.aenderung)}`;
     }
   });
   // Bei längeren Zeiträumen zeigt die Zeile unter dem Preis die Änderung im Zeitraum
@@ -421,6 +430,10 @@ function detailAlarmeZeichnen() {
 function erlaubnisZeigen() {
   const st = erlaubnisStatus();
   const box = $('#erlaubnis');
+  if (demoAktiv()) {
+    box.innerHTML = '<p class="banner demo">Im Demo-Modus lösen Alarme nicht aus, weil die Kurse nur simuliert sind.</p>';
+    return;
+  }
   if (st === 'granted') box.innerHTML = '<p class="banner ok">Benachrichtigungen sind an.</p>';
   else if (st === 'denied') box.innerHTML = '<p class="banner">Benachrichtigungen sind im Browser blockiert. Alarme erscheinen dann nur als Hinweis in der App. Freigeben kannst du sie in den Website-Einstellungen deines Browsers.</p>';
   else if (st === 'nicht-unterstuetzt') box.innerHTML = '<p class="banner">Dein Browser kann keine Benachrichtigungen. Auf dem iPhone geht das nur, wenn du Boersenwatch zum Home-Bildschirm hinzufügst.</p>';
@@ -454,7 +467,7 @@ $('#alarm-form').addEventListener('submit', async (e) => {
   alarmeZeichnen();
   toast('Alarm angelegt');
   if (erlaubnisStatus() === 'default') await erlaubnisAnfragen();
-  if (k) kursAktualisiert(ui.detail); // löst sofort aus, falls die Bedingung schon erfüllt ist
+  if (k && !k.fehler) kursAktualisiert(ui.detail, true); // löst sofort aus, falls die Bedingung schon erfüllt ist
   alarmeZeichnen();
 });
 
