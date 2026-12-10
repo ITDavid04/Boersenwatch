@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Boersenwatch</title>
+  <meta name="description" content="Aktien und ETFs live verfolgen: Watchlist, Charts und Preisalarme.">
+  <meta name="theme-color" content="#0b0e13">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Boersenwatch">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="kopf">
+    <div class="marke">
+      <svg class="marke-icon" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#141a26"/><path d="M6 21l6-6 4 4 9-10" fill="none" stroke="#1fcf7c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <h1>Boersenwatch</h1>
+    </div>
+    <button class="status" id="status" type="button" aria-label="Datenquellen anzeigen">
+      <span class="status-punkt"></span><span class="status-text">…</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- Watchlist -->
+    <section class="ansicht" id="ansicht-liste" aria-labelledby="t-liste">
+      <h2 id="t-liste" class="nur-sr">Watchlist</h2>
+      <div id="hinweis"></div>
+
+      <form class="suche" id="suche" role="search" autocomplete="off">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="suche-feld" type="search" inputmode="search" placeholder="Aktie, ETF, Kürzel oder ISIN suchen" aria-label="Wertpapier suchen" enterkeyhint="search">
+      </form>
+      <ul class="treffer" id="treffer" hidden></ul>
+
+      <div class="liste-kopf">
+        <span id="liste-zahl"></span>
+        <button type="button" class="text-knopf" id="bearbeiten">Bearbeiten</button>
+      </div>
+      <ul class="watchlist" id="watchlist"></ul>
+      <p class="leer" id="liste-leer" hidden>Deine Watchlist ist leer. Such oben nach einer Aktie oder einem ETF, z.&nbsp;B. „Apple“, „MSCI World“ oder eine ISIN.</p>
+    </section>
+
+    <!-- Alarme -->
+    <section class="ansicht" id="ansicht-alarme" hidden aria-labelledby="t-alarme">
+      <h2 id="t-alarme">Preisalarme</h2>
+      <div id="erlaubnis"></div>
+      <ul class="alarmliste" id="alarmliste"></ul>
+      <p class="leer" id="alarme-leer">Noch keine Alarme. Tipp ein Papier in der Watchlist an und leg unten im Detail einen Alarm an.</p>
+      <p class="kleingedruckt">Alarme werden geprüft, solange Boersenwatch geöffnet ist, auch im Hintergrund. Ist die App ganz geschlossen, kann sie nicht melden.</p>
+    </section>
+
+    <!-- Einstellungen -->
+    <section class="ansicht" id="ansicht-einstellungen" hidden aria-labelledby="t-einst">
+      <h2 id="t-einst">Einstellungen</h2>
+
+      <div class="karte">
+        <h3>Finnhub-Schlüssel <span class="marke-klein">US-Kurse live</span></h3>
+        <p>Liefert Echtzeit-Kurse für US-Aktien und US-ETFs (Apple, Nvidia, SPY …). Den Gratis-Schlüssel bekommst du nach der Anmeldung auf <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io</a> im Dashboard.</p>
+        <div class="feld-zeile">
+          <input id="finnhub-key" type="password" autocomplete="off" spellcheck="false" placeholder="z. B. d1ab2c3…" aria-label="Finnhub-Schlüssel">
+          <button type="button" class="knopf-klein" id="finnhub-zeigen" aria-label="Schlüssel anzeigen">👁</button>
+        </div>
+        <div class="knopf-zeile">
+          <button type="button" class="knopf" id="finnhub-speichern">Speichern</button>
+          <button type="button" class="knopf zweit" id="finnhub-testen">Testen</button>
+        </div>
+        <p class="meldung" id="finnhub-meldung" role="status"></p>
+      </div>
+
+      <div class="karte">
+        <h3>Proxy-Adresse <span class="marke-klein">Xetra, ETFs &amp; Charts</span></h3>
+        <p>Für deutsche Börsen, Charts und die ISIN-Suche. Finnhub liefert das im Gratistarif nicht. Der Proxy ist ein kleines Gratis-Programm bei Cloudflare, die Einrichtung dauert etwa 5 Minuten: <a href="https://github.com/ITDavid04/Boersenwatch/blob/main/proxy/ANLEITUNG.md" target="_blank" rel="noopener">Anleitung</a>.</p>
+        <input id="proxy-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://boersenwatch.deinname.workers.dev" aria-label="Proxy-Adresse">
+        <div class="knopf-zeile">
+          <button type="button" class="knopf" id="proxy-speichern">Speichern</button>
+          <button type="button" class="knopf zweit" id="proxy-testen">Testen</button>
+        </div>
+        <p class="meldung" id="proxy-meldung" role="status"></p>
+      </div>
+
+      <div class="karte">
+        <h3>Demo-Modus</h3>
+        <p>Simulierte Kurse zum Ausprobieren. Ist automatisch an, solange weder Schlüssel noch Proxy eingetragen sind.</p>
+        <label class="schalter">
+          <input type="checkbox" id="demo-schalter">
+          <span>Demo-Modus erzwingen</span>
+        </label>
+      </div>
+
+      <div class="karte">
+        <h3>Daten</h3>
+        <p>Watchlist, Alarme und Schlüssel liegen nur in diesem Browser. Mit Export/Import nimmst du die Watchlist auf ein anderes Gerät mit (ohne Schlüssel).</p>
+        <div class="knopf-zeile">
+          <button type="button" class="knopf zweit" id="export">Exportieren</button>
+          <label class="knopf zweit" for="import">Importieren</label>
+          <input type="file" id="import" accept="application/json,.json" hidden>
+          <button type="button" class="knopf gefahr" id="reset">Alles löschen</button>
+        </div>
+      </div>
+
+      <p class="kleingedruckt">Boersenwatch zeigt Kurse nur an und ist keine Anlageberatung. US-Kurse über Finnhub kommen in Echtzeit, Kurse über Yahoo können je nach Börse bis zu 15 Minuten verzögert sein. Quelle und Uhrzeit stehen bei jedem Papier.</p>
+    </section>
+  </main>
+
+  <nav class="unten" aria-label="Hauptnavigation">
+    <button type="button" data-ansicht="liste" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 4 7-8"/></svg><span>Watchlist</span>
+    </button>
+    <button type="button" data-ansicht="alarme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4z"/><path d="M10 21h4"/></svg><span>Alarme</span><b class="zaehler" id="alarm-zaehler" hidden></b>
+    </button>
+    <button type="button" data-ansicht="einstellungen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>Einstellungen</span>
+    </button>
+  </nav>
+
+  <!-- Detailansicht -->
+  <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="d-name">
+    <div class="detail-kopf">
+      <button type="button" class="zurueck" id="d-zurueck" aria-label="Zurück zur Watchlist">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="detail-titel">
+        <h2 id="d-name"></h2>
+        <span id="d-meta"></span>
+      </div>
+    </div>
+    <div class="detail-inhalt">
+      <div class="d-kurs">
+        <div class="d-preis" id="d-preis">–</div>
+        <div class="d-aenderung" id="d-aenderung"></div>
+        <div class="d-stand" id="d-stand"></div>
+      </div>
+      <div class="zeitraeume" role="tablist" aria-label="Zeitraum">
+        <button role="tab" data-z="1T" aria-selected="true">1T</button>
+        <button role="tab" data-z="1W">1W</button>
+        <button role="tab" data-z="1M">1M</button>
+        <button role="tab" data-z="6M">6M</button>
+        <button role="tab" data-z="1J">1J</button>
+        <button role="tab" data-z="5J">5J</button>
+      </div>
+      <div class="chart" id="d-chart"></div>
+      <p class="chart-hinweis" id="d-chart-hinweis"></p>
+
+      <dl class="kennzahlen" id="d-kennzahlen"></dl>
+
+      <div class="karte">
+        <h3>Preisalarm</h3>
+        <form class="alarm-form" id="alarm-form">
+          <select id="alarm-richtung" aria-label="Richtung">
+            <option value="ueber">steigt über</option>
+            <option value="unter">fällt unter</option>
+          </select>
+          <input id="alarm-preis" type="text" inputmode="decimal" placeholder="Kurs" aria-label="Alarmkurs" required>
+          <button type="submit" class="knopf">Anlegen</button>
+        </form>
+        <ul class="alarmliste" id="d-alarme"></ul>
+      </div>
+
+      <button type="button" class="knopf gefahr breit" id="d-entfernen">Aus Watchlist entfernen</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "boersenwatch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "proxy": "node proxy/lokal.mjs"
+  }
+}
